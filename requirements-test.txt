@@ -1,0 +1,2 @@
+pytest>=8.2
+opentelemetry-sdk>=1.29,<2

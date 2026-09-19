@@ -1,0 +1,211 @@
+"""OpenTelemetry bootstrap for the BOE legal RAG FastAPI service.
+
+The application sends traces and metrics over OTLP/gRPC to the Collector.  The
+SDK deliberately uses ALWAYS_ON head sampling: the Collector makes the actual
+storage decision after the trace finishes (tail sampling).
+"""
+
+from __future__ import annotations
+
+import atexit
+import os
+import socket
+from dataclasses import dataclass, field
+from threading import Lock
+from typing import TYPE_CHECKING, Any
+
+from opentelemetry import metrics, trace
+from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
+from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
+from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+from opentelemetry.instrumentation.requests import RequestsInstrumentor
+from opentelemetry.sdk.metrics import MeterProvider
+from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
+from opentelemetry.sdk.metrics.view import (
+    ExplicitBucketHistogramAggregation,
+    View,
+)
+from opentelemetry.sdk.resources import Resource
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import BatchSpanProcessor
+from opentelemetry.sdk.trace.sampling import ALWAYS_ON
+
+if TYPE_CHECKING:
+    from fastapi import FastAPI
+
+
+@dataclass
+class TelemetryRuntime:
+    """Owns SDK providers and shuts them down exactly once."""
+
+    tracer_provider: TracerProvider
+    meter_provider: MeterProvider
+    _closed: bool = False
+    _lock: Lock = field(default_factory=Lock)
+
+    def shutdown(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            # Flush traces before shutting down the metric reader/exporter.
+            self.tracer_provider.force_flush(timeout_millis=5_000)
+            self.meter_provider.force_flush(timeout_millis=5_000)
+            self.tracer_provider.shutdown()
+            self.meter_provider.shutdown()
+            self._closed = True
+
+
+_RUNTIME: TelemetryRuntime | None = None
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _first_env(*names: str, default: str) -> str:
+    for name in names:
+        value = os.getenv(name)
+        if value:
+            return value
+    return default
+
+
+def configure_telemetry(app: "FastAPI") -> TelemetryRuntime | None:
+    """Configure OTel once and instrument FastAPI plus outbound HTTP clients.
+
+    Call this immediately after constructing the FastAPI application and before
+    serving requests. Returns ``None`` when ``OTEL_SDK_DISABLED=true``.
+    """
+
+    global _RUNTIME
+
+    if _env_bool("OTEL_SDK_DISABLED", False):
+        return None
+    if _RUNTIME is not None:
+        return _RUNTIME
+
+    service_name = os.getenv("OTEL_SERVICE_NAME", "boe-rag-api")
+    service_namespace = os.getenv("OTEL_SERVICE_NAMESPACE", "boe-rag")
+    service_version = os.getenv("OTEL_SERVICE_VERSION", "dev")
+    environment = os.getenv("DEPLOYMENT_ENV", "dev")
+    instance_id = os.getenv("OTEL_SERVICE_INSTANCE_ID", socket.gethostname())
+
+    common_endpoint = os.getenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://localhost:4317")
+    traces_endpoint = _first_env(
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+        default=common_endpoint,
+    )
+    metrics_endpoint = _first_env(
+        "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
+        default=common_endpoint,
+    )
+    insecure = _env_bool("OTEL_EXPORTER_OTLP_INSECURE", True)
+    export_interval_ms = int(os.getenv("OTEL_METRIC_EXPORT_INTERVAL", "15000"))
+
+    resource = Resource.create(
+        {
+            "service.name": service_name,
+            "service.namespace": service_namespace,
+            "service.version": service_version,
+            "service.instance.id": instance_id,
+            "deployment.environment.name": environment,
+            "rag.corpus": "boe",
+        }
+    )
+
+    tracer_provider = TracerProvider(resource=resource, sampler=ALWAYS_ON)
+    tracer_provider.add_span_processor(
+        BatchSpanProcessor(
+            OTLPSpanExporter(endpoint=traces_endpoint, insecure=insecure),
+            max_queue_size=2_048,
+            max_export_batch_size=512,
+            schedule_delay_millis=2_000,
+            export_timeout_millis=10_000,
+        )
+    )
+    trace.set_tracer_provider(tracer_provider)
+
+    metric_reader = PeriodicExportingMetricReader(
+        OTLPMetricExporter(endpoint=metrics_endpoint, insecure=insecure),
+        export_interval_millis=export_interval_ms,
+        export_timeout_millis=10_000,
+    )
+    metric_views = [
+        View(
+            instrument_name="rag.query.duration",
+            aggregation=ExplicitBucketHistogramAggregation(
+                boundaries=(0.05, 0.1, 0.25, 0.5, 1, 2, 3, 5, 8, 10, 20, 30, 60)
+            ),
+        ),
+        View(
+            instrument_name="rag.retrieval.documents",
+            aggregation=ExplicitBucketHistogramAggregation(
+                boundaries=(0, 1, 2, 3, 5, 8, 10, 20, 50)
+            ),
+        ),
+        View(
+            instrument_name="rag.retrieval.top_score",
+            aggregation=ExplicitBucketHistogramAggregation(
+                boundaries=(0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0)
+            ),
+        ),
+    ]
+    meter_provider = MeterProvider(
+        resource=resource,
+        metric_readers=[metric_reader],
+        views=metric_views,
+    )
+    metrics.set_meter_provider(meter_provider)
+
+    excluded_urls = os.getenv(
+        "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS",
+        "health,healthz,ready,readyz,metrics,docs,redoc,openapi.json",
+    )
+    FastAPIInstrumentor.instrument_app(
+        app,
+        tracer_provider=tracer_provider,
+        meter_provider=meter_provider,
+        excluded_urls=excluded_urls,
+    )
+    HTTPXClientInstrumentor().instrument(tracer_provider=tracer_provider)
+    RequestsInstrumentor().instrument(tracer_provider=tracer_provider)
+
+    runtime = TelemetryRuntime(
+        tracer_provider=tracer_provider,
+        meter_provider=meter_provider,
+    )
+    _RUNTIME = runtime
+    app.add_event_handler("shutdown", runtime.shutdown)
+    atexit.register(runtime.shutdown)
+    return runtime
+
+
+def instrument_sqlalchemy(engine: Any) -> None:
+    """Instrument an existing SQLAlchemy engine used by pgvector.
+
+    Keep SQL text capture disabled. The Collector also deletes ``db.statement``
+    and ``db.query.text`` as a second line of defence.
+    """
+
+    from opentelemetry.instrumentation.sqlalchemy import SQLAlchemyInstrumentor
+
+    SQLAlchemyInstrumentor().instrument(
+        engine=engine,
+        tracer_provider=trace.get_tracer_provider(),
+        enable_commenter=False,
+    )
+
+
+def instrument_psycopg() -> None:
+    """Instrument psycopg globally when the project does not use SQLAlchemy."""
+
+    from opentelemetry.instrumentation.psycopg import PsycopgInstrumentor
+
+    PsycopgInstrumentor().instrument(
+        tracer_provider=trace.get_tracer_provider(),
+        enable_commenter=False,
+    )

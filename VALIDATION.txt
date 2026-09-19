@@ -1,0 +1,15 @@
+Validation performed on 2026-06-20
+
+PASS  YAML syntax: Compose, Collector, Tempo, Prometheus and Grafana provisioning
+PASS  JSON syntax: Grafana dashboard
+PASS  Python syntax: observability bootstrap, RAG telemetry and API example
+PASS  Semantic checks: pipeline references, pre-sampling metrics branch,
+      storage-only tail sampler, unique dashboard panel/ref IDs, privacy guardrails
+
+Not executed in this sandbox:
+- docker compose config/up
+- otelcol-contrib validate
+- promtool check config/check rules
+
+The exact commands to run those image-level validations are included in
+`docs/OBSERVABILITY.md`.
