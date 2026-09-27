@@ -18,8 +18,6 @@ from opentelemetry import metrics, trace
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.instrumentation.fastapi import FastAPIInstrumentor
-from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
-from opentelemetry.instrumentation.requests import RequestsInstrumentor
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.metrics.view import (
@@ -171,17 +169,48 @@ def configure_telemetry(app: "FastAPI") -> TelemetryRuntime | None:
         meter_provider=meter_provider,
         excluded_urls=excluded_urls,
     )
-    HTTPXClientInstrumentor().instrument(tracer_provider=tracer_provider)
-    RequestsInstrumentor().instrument(tracer_provider=tracer_provider)
+    _instrument_http_clients(tracer_provider)
 
     runtime = TelemetryRuntime(
         tracer_provider=tracer_provider,
         meter_provider=meter_provider,
     )
     _RUNTIME = runtime
-    app.add_event_handler("shutdown", runtime.shutdown)
+    # Starlette 1.x removed ``Starlette.add_event_handler``; recent FastAPI only
+    # keeps it on the router. Calling it on the app raised AttributeError at
+    # startup, so resolve whichever is available (atexit remains the fallback).
+    add_handler = getattr(app, "add_event_handler", None) or getattr(
+        getattr(app, "router", None), "add_event_handler", None
+    )
+    if add_handler is not None:
+        add_handler("shutdown", runtime.shutdown)
     atexit.register(runtime.shutdown)
     return runtime
+
+
+def _instrument_http_clients(tracer_provider: TracerProvider) -> None:
+    """Instrument httpx/requests only when the client library is installed.
+
+    ``opentelemetry.instrumentation.requests`` imports ``requests`` at module
+    import time, so a top-level import made this whole module unusable in
+    services that only depend on httpx (ModuleNotFoundError at startup).
+    """
+
+    try:
+        import httpx  # noqa: F401
+        from opentelemetry.instrumentation.httpx import HTTPXClientInstrumentor
+    except ImportError:
+        pass
+    else:
+        HTTPXClientInstrumentor().instrument(tracer_provider=tracer_provider)
+
+    try:
+        import requests  # noqa: F401
+        from opentelemetry.instrumentation.requests import RequestsInstrumentor
+    except ImportError:
+        pass
+    else:
+        RequestsInstrumentor().instrument(tracer_provider=tracer_provider)
 
 
 def instrument_sqlalchemy(engine: Any) -> None:

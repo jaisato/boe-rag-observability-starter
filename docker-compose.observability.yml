@@ -17,6 +17,9 @@ services:
       otel-collector:
         condition: service_healthy
 
+  # Host ports are bound to 127.0.0.1: OTLP ingestion, Tempo and Prometheus
+  # (with --web.enable-lifecycle, i.e. unauthenticated /-/quit and /-/reload)
+  # have no authentication and must not be reachable from the network.
   otel-collector:
     image: otel/opentelemetry-collector-contrib:0.154.0
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
@@ -26,11 +29,11 @@ services:
     volumes:
       - ./infra/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro
     ports:
-      - "4317:4317"   # OTLP/gRPC for applications running on the host
-      - "4318:4318"   # OTLP/HTTP for applications running on the host
-      - "13133:13133" # Collector health endpoint
-      - "8888:8888"   # Collector internal metrics
-      - "8889:8889"   # Application and trace-derived metrics
+      - "127.0.0.1:4317:4317"   # OTLP/gRPC for applications running on the host
+      - "127.0.0.1:4318:4318"   # OTLP/HTTP for applications running on the host
+      - "127.0.0.1:13133:13133" # Collector health endpoint
+      - "127.0.0.1:8888:8888"   # Collector internal metrics
+      - "127.0.0.1:8889:8889"   # Application and trace-derived metrics
     mem_limit: 512m
     restart: unless-stopped
     depends_on:
@@ -50,7 +53,7 @@ services:
       - ./infra/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro
       - tempo-data:/var/tempo
     ports:
-      - "3200:3200"
+      - "127.0.0.1:3200:3200"
     restart: unless-stopped
 
   prometheus:
@@ -66,7 +69,7 @@ services:
       - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     ports:
-      - "9090:9090"
+      - "127.0.0.1:9090:9090"
     restart: unless-stopped
     depends_on:
       - otel-collector
@@ -75,14 +78,14 @@ services:
     image: grafana/grafana:13.0.2
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD (see .env.observability.example)}
       GF_USERS_ALLOW_SIGN_UP: "false"
     volumes:
       - grafana-data:/var/lib/grafana
       - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
       - ./infra/grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
-      - "3001:3000"
+      - "127.0.0.1:3001:3000"
     restart: unless-stopped
     depends_on:
       - prometheus
