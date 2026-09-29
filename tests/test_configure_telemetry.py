@@ -61,6 +61,8 @@ def test_configure_telemetry_registers_shutdown_on_current_fastapi():
         capture_output=True,
         text=True,
         timeout=120,
+        # The assertion below reports stdout/stderr; a CalledProcessError would not.
+        check=False,
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip().endswith("OK")

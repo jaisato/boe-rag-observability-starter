@@ -1,2 +1,10 @@
 pytest>=8.2
 opentelemetry-sdk>=1.29,<2
+# tests/test_configure_telemetry.py runs configure_telemetry() against a real
+# FastAPI app: it needs FastAPI on Starlette 1.x (the line that dropped
+# ``app.add_event_handler``, i.e. the regression being checked; 0.133 is the
+# first FastAPI release that resolves with Starlette 1.x) and httpx, which
+# ``fastapi.testclient.TestClient`` is built on. Without them the test skips.
+fastapi>=0.133,<1
+starlette>=1,<2
+httpx>=0.27,<1
