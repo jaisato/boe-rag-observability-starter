@@ -2,6 +2,7 @@ import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
 from boe_rag import rag_telemetry as telemetry
 
 
@@ -17,9 +18,8 @@ def test_error_message_and_stack_never_enter_exported_spans(monkeypatch, kind):
         "llm": lambda: telemetry.llm_span(provider="fake", model="test"),
     }
     try:
-        with pytest.raises(RuntimeError):
-            with contexts[kind]():
-                raise RuntimeError("CONFIDENTIAL_PROMPT_SENTINEL")
+        with pytest.raises(RuntimeError), contexts[kind]():
+            raise RuntimeError("CONFIDENTIAL_PROMPT_SENTINEL")
         [span] = exporter.get_finished_spans()
         assert span.attributes["error.type"] == "RuntimeError"
         assert span.status.description == "RuntimeError"

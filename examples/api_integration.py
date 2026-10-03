@@ -4,6 +4,10 @@ Replace ``rag_service`` calls and response field names with the project's real
 interfaces. The important part is the placement of spans and metric calls.
 """
 
+# ``rag_service`` is only annotated below (the real instance comes from the
+# host project), so ruff would otherwise flag every use as an undefined name.
+# ruff: noqa: F821
+
 from __future__ import annotations
 
 from typing import Any, Protocol

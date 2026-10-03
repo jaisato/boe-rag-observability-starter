@@ -72,7 +72,7 @@ def _first_env(*names: str, default: str) -> str:
     return default
 
 
-def configure_telemetry(app: "FastAPI") -> TelemetryRuntime | None:
+def configure_telemetry(app: FastAPI) -> TelemetryRuntime | None:
     """Configure OTel once and instrument FastAPI plus outbound HTTP clients.
 
     Call this immediately after constructing the FastAPI application and before
