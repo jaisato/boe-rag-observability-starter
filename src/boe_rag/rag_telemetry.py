@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from typing import Any, Iterator, Mapping
+from typing import Any
 
 from opentelemetry import metrics, trace
 from opentelemetry.trace import Span, SpanKind, Status, StatusCode
@@ -65,7 +66,7 @@ def _safe_label(value: str | None, fallback: str = "unknown") -> str:
     return normalized[:80] or fallback
 
 
-def _finite_float(value: float | int | None, default: float = 0.0) -> float:
+def _finite_float(value: float | None, default: float = 0.0) -> float:
     try:
         result = float(value) if value is not None else default
     except (TypeError, ValueError):
