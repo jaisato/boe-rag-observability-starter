@@ -1,18 +1,15 @@
 """Adaptation example for src/boe_rag/api/.
 
-Replace ``rag_service`` calls and response field names with the project's real
-interfaces. The important part is the placement of spans and metric calls.
+Override ``get_rag_service`` via ``app.dependency_overrides[get_rag_service]``
+with the project's real service instance. The important part is the placement
+of spans and metric calls.
 """
-
-# ``rag_service`` is only annotated below (the real instance comes from the
-# host project), so ruff would otherwise flag every use as an undefined name.
-# ruff: noqa: F821
 
 from __future__ import annotations
 
-from typing import Any, Protocol
+from typing import Annotated, Any, Protocol
 
-from fastapi import APIRouter, FastAPI
+from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from pydantic import BaseModel, Field
 
 from boe_rag.observability import configure_telemetry
@@ -53,8 +50,9 @@ class RAGService(Protocol):
     async def generate(self, query: str, hits: list[RetrievalResult]) -> GenerationResult: ...
 
 
-# Import the real service from your dependency container/module.
-rag_service: RAGService
+def get_rag_service() -> RAGService:
+    raise HTTPException(status_code=503, detail="RAGService dependency not configured")
+
 
 app = FastAPI(title="BOE Legal RAG")
 configure_telemetry(app)
@@ -62,7 +60,10 @@ router = APIRouter()
 
 
 @router.post("/query")
-async def query_boe(payload: QueryRequest) -> dict[str, Any]:
+async def query_boe(
+    payload: QueryRequest,
+    rag_service: Annotated[RAGService, Depends(get_rag_service)],
+) -> dict[str, Any]:
     with observe_query(
         top_k=payload.top_k,
         vector_backend=rag_service.vector_backend,
