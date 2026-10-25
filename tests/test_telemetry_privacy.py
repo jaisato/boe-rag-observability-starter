@@ -30,12 +30,18 @@ def test_error_message_and_stack_never_enter_exported_spans(monkeypatch, kind):
 
 
 def test_api_integration_example_executes_without_undefined_service(monkeypatch):
+    import importlib.util
     from dataclasses import dataclass
+    from pathlib import Path
 
     from fastapi.testclient import TestClient
 
     monkeypatch.setenv("OTEL_SDK_DISABLED", "true")
-    from examples import api_integration
+    example_path = Path(__file__).resolve().parents[1] / "examples" / "api_integration.py"
+    spec = importlib.util.spec_from_file_location("api_integration", example_path)
+    assert spec is not None and spec.loader is not None
+    api_integration = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(api_integration)
 
     @dataclass
     class Hit:
