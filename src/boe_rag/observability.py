@@ -64,6 +64,20 @@ def _env_bool(name: str, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
+def _otlp_insecure() -> bool | None:
+    """Explicit ``OTEL_EXPORTER_OTLP_INSECURE`` value, or ``None`` when unset.
+
+    ``None`` lets the OTLP exporter decide from the endpoint scheme: plaintext
+    only for ``http://`` and TLS otherwise. Forcing ``True`` here downgraded a
+    scheme-less endpoint (``collector.example.com:4317``) to an unencrypted
+    channel even though the exporter would have used TLS.
+    """
+
+    if os.getenv("OTEL_EXPORTER_OTLP_INSECURE") is None:
+        return None
+    return _env_bool("OTEL_EXPORTER_OTLP_INSECURE", False)
+
+
 def _first_env(*names: str, default: str) -> str:
     for name in names:
         value = os.getenv(name)
@@ -101,7 +115,7 @@ def configure_telemetry(app: FastAPI) -> TelemetryRuntime | None:
         "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
         default=common_endpoint,
     )
-    insecure = _env_bool("OTEL_EXPORTER_OTLP_INSECURE", True)
+    insecure = _otlp_insecure()
     export_interval_ms = int(os.getenv("OTEL_METRIC_EXPORT_INTERVAL", "15000"))
 
     resource = Resource.create(
