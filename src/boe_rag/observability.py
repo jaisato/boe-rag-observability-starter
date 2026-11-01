@@ -64,18 +64,42 @@ def _env_bool(name: str, default: bool) -> bool:
     return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _otlp_insecure() -> bool | None:
-    """Explicit ``OTEL_EXPORTER_OTLP_INSECURE`` value, or ``None`` when unset.
+def _otlp_insecure(signal: str | None = None) -> bool | None:
+    """Explicit OTLP ``insecure`` setting for ``signal``, or ``None`` when unset.
 
     ``None`` lets the OTLP exporter decide from the endpoint scheme: plaintext
     only for ``http://`` and TLS otherwise. Forcing ``True`` here downgraded a
     scheme-less endpoint (``collector.example.com:4317``) to an unencrypted
     channel even though the exporter would have used TLS.
+
+    As in the OTel spec, the signal-specific variable
+    (``OTEL_EXPORTER_OTLP_TRACES_INSECURE`` / ``..._METRICS_INSECURE``) wins over
+    the generic one. Before, only the generic variable was read and passed
+    explicitly, which silently overrode a signal-specific value.
     """
 
-    if os.getenv("OTEL_EXPORTER_OTLP_INSECURE") is None:
-        return None
-    return _env_bool("OTEL_EXPORTER_OTLP_INSECURE", False)
+    names = []
+    if signal:
+        names.append(f"OTEL_EXPORTER_OTLP_{signal.upper()}_INSECURE")
+    names.append("OTEL_EXPORTER_OTLP_INSECURE")
+    for name in names:
+        if os.getenv(name) is not None:
+            return _env_bool(name, False)
+    return None
+
+
+def _env_positive_int(name: str, default: int) -> int:
+    """Positive integer from ``name``; a malformed value falls back to ``default``.
+
+    ``int(os.getenv(...))`` raised ValueError and aborted application startup
+    because of a typo in an observability setting.
+    """
+
+    try:
+        value = int(os.getenv(name, str(default)))
+    except ValueError:
+        return default
+    return value if value > 0 else default
 
 
 def _first_env(*names: str, default: str) -> str:
@@ -98,6 +122,10 @@ def configure_telemetry(app: FastAPI) -> TelemetryRuntime | None:
     if _env_bool("OTEL_SDK_DISABLED", False):
         return None
     if _RUNTIME is not None:
+        # Providers are process-global and set once, but each FastAPI app must be
+        # instrumented: an app factory (or a second app in the same process) used
+        # to get the runtime back with no server spans at all.
+        _instrument_fastapi(app, _RUNTIME.tracer_provider, _RUNTIME.meter_provider)
         return _RUNTIME
 
     service_name = os.getenv("OTEL_SERVICE_NAME", "boe-rag-api")
@@ -115,8 +143,7 @@ def configure_telemetry(app: FastAPI) -> TelemetryRuntime | None:
         "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
         default=common_endpoint,
     )
-    insecure = _otlp_insecure()
-    export_interval_ms = int(os.getenv("OTEL_METRIC_EXPORT_INTERVAL", "15000"))
+    export_interval_ms = _env_positive_int("OTEL_METRIC_EXPORT_INTERVAL", 15_000)
 
     resource = Resource.create(
         {
@@ -132,7 +159,7 @@ def configure_telemetry(app: FastAPI) -> TelemetryRuntime | None:
     tracer_provider = TracerProvider(resource=resource, sampler=ALWAYS_ON)
     tracer_provider.add_span_processor(
         BatchSpanProcessor(
-            OTLPSpanExporter(endpoint=traces_endpoint, insecure=insecure),
+            OTLPSpanExporter(endpoint=traces_endpoint, insecure=_otlp_insecure("traces")),
             max_queue_size=2_048,
             max_export_batch_size=512,
             schedule_delay_millis=2_000,
@@ -142,7 +169,7 @@ def configure_telemetry(app: FastAPI) -> TelemetryRuntime | None:
     trace.set_tracer_provider(tracer_provider)
 
     metric_reader = PeriodicExportingMetricReader(
-        OTLPMetricExporter(endpoint=metrics_endpoint, insecure=insecure),
+        OTLPMetricExporter(endpoint=metrics_endpoint, insecure=_otlp_insecure("metrics")),
         export_interval_millis=export_interval_ms,
         export_timeout_millis=10_000,
     )
@@ -173,16 +200,7 @@ def configure_telemetry(app: FastAPI) -> TelemetryRuntime | None:
     )
     metrics.set_meter_provider(meter_provider)
 
-    excluded_urls = os.getenv(
-        "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS",
-        "health,healthz,ready,readyz,metrics,docs,redoc,openapi.json",
-    )
-    FastAPIInstrumentor.instrument_app(
-        app,
-        tracer_provider=tracer_provider,
-        meter_provider=meter_provider,
-        excluded_urls=excluded_urls,
-    )
+    _instrument_fastapi(app, tracer_provider, meter_provider)
     _instrument_http_clients(tracer_provider)
 
     runtime = TelemetryRuntime(
@@ -200,6 +218,25 @@ def configure_telemetry(app: FastAPI) -> TelemetryRuntime | None:
         add_handler("shutdown", runtime.shutdown)
     atexit.register(runtime.shutdown)
     return runtime
+
+
+def _instrument_fastapi(
+    app: FastAPI,
+    tracer_provider: TracerProvider,
+    meter_provider: MeterProvider,
+) -> None:
+    if getattr(app, "_is_instrumented_by_opentelemetry", False):
+        return
+    excluded_urls = os.getenv(
+        "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS",
+        "health,healthz,ready,readyz,metrics,docs,redoc,openapi.json",
+    )
+    FastAPIInstrumentor.instrument_app(
+        app,
+        tracer_provider=tracer_provider,
+        meter_provider=meter_provider,
+        excluded_urls=excluded_urls,
+    )
 
 
 def _instrument_http_clients(tracer_provider: TracerProvider) -> None:
