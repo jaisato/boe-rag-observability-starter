@@ -48,21 +48,66 @@ SCRIPT = textwrap.dedent(
     """
 )
 
+# An app factory calls configure_telemetry() once per app; the second app used
+# to get the cached runtime back without being instrumented.
+SECOND_APP_SCRIPT = textwrap.dedent(
+    """
+    import io
 
-def test_configure_telemetry_registers_shutdown_on_current_fastapi():
+    import fastapi
+    from fastapi.testclient import TestClient
+    from opentelemetry.sdk.metrics.export import ConsoleMetricExporter
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from boe_rag import observability
+
+    spans = InMemorySpanExporter()
+    observability.OTLPSpanExporter = lambda **_: spans
+    observability.OTLPMetricExporter = lambda **_: ConsoleMetricExporter(out=io.StringIO())
+
+    def make_app(path):
+        app = fastapi.FastAPI()
+        app.add_api_route(path, lambda: {"ok": True})
+        return app
+
+    first, second = make_app("/first"), make_app("/second")
+    runtime = observability.configure_telemetry(first)
+    assert observability.configure_telemetry(second) is runtime
+    assert observability.configure_telemetry(second) is runtime  # idempotent
+    TestClient(second).get("/second")
+    runtime.tracer_provider.force_flush()
+    names = [span.name for span in spans.get_finished_spans()]
+    assert any("/second" in name for name in names), names
+    runtime.shutdown()
+    print("OK")
+    """
+)
+
+
+def _run(script: str) -> subprocess.CompletedProcess:
     env = dict(os.environ)
     env.update(
         OTEL_SDK_DISABLED="false",
         PYTHONPATH=os.pathsep.join(filter(None, [str(SRC_DIR), env.get("PYTHONPATH")])),
     )
-    result = subprocess.run(
-        [sys.executable, "-c", SCRIPT],
+    return subprocess.run(
+        [sys.executable, "-c", script],
         env=env,
         capture_output=True,
         text=True,
         timeout=120,
-        # The assertion below reports stdout/stderr; a CalledProcessError would not.
+        # The callers report stdout/stderr; a CalledProcessError would not.
         check=False,
     )
+
+
+def test_configure_telemetry_registers_shutdown_on_current_fastapi():
+    result = _run(SCRIPT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip().endswith("OK")
+
+
+def test_configure_telemetry_instruments_every_app():
+    result = _run(SECOND_APP_SCRIPT)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip().endswith("OK")
