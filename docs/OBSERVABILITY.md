@@ -17,7 +17,9 @@
 - Cantidad de candidatos recuperados y score top-1.
 - Respuestas vacías.
 - Tokens de entrada/salida por proveedor y modelo.
-- Feedback positivo/negativo.
+- Feedback positivo/negativo (`up`/`positive`/`true`/`1` y `down`/`negative`/`false`/`0`,
+  sin distinguir mayúsculas ni espacios); cualquier otro valor cuenta como `unknown`
+  y no fuerza la traza.
 
 No se registran preguntas, prompts, fragmentos del BOE, respuestas, IDs de chunk,
 IDs de usuario, cabeceras de autenticación ni sentencias SQL.

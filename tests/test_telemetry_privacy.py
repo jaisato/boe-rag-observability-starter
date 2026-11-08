@@ -77,3 +77,38 @@ def test_api_integration_example_executes_without_undefined_service(monkeypatch)
         assert resp.json()["answer"] == "Respuesta citada [1]"
     finally:
         api_integration.app.dependency_overrides.clear()
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("up", "positive"),
+        (" Positive ", "positive"),
+        ("TRUE", "positive"),
+        ("down", "negative"),
+        ("Negative\n", "negative"),
+        ("0", "negative"),
+        ("neutral", "unknown"),
+        ("", "unknown"),
+        (None, "unknown"),
+    ],
+)
+def test_feedback_only_counts_explicit_values(monkeypatch, value, expected):
+    recorded = []
+
+    class FakeCounter:
+        def add(self, amount, attributes):
+            recorded.append(attributes["rag.feedback"])
+
+    exporter = InMemorySpanExporter()
+    provider = TracerProvider()
+    provider.add_span_processor(SimpleSpanProcessor(exporter))
+    monkeypatch.setattr(telemetry, "_FEEDBACK", FakeCounter())
+    try:
+        with provider.get_tracer("feedback-test").start_as_current_span("rag.feedback"):
+            telemetry.record_feedback(value)
+        assert recorded == [expected]
+        [span] = exporter.get_finished_spans()
+        assert span.attributes["rag.feedback"] == expected
+    finally:
+        provider.shutdown()
