@@ -83,6 +83,49 @@ SECOND_APP_SCRIPT = textwrap.dedent(
     """
 )
 
+# The default excluded URLs used to be bare words searched in
+# "scheme://<Host header><path>": a host containing "docs" (a real deployment
+# name, or a forged Host header) silenced every request.
+EXCLUDED_URLS_SCRIPT = textwrap.dedent(
+    """
+    import io
+    import os
+
+    import fastapi
+    from fastapi.testclient import TestClient
+    from opentelemetry.sdk.metrics.export import ConsoleMetricExporter
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from boe_rag import observability
+
+    os.environ.pop("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", None)
+    spans = InMemorySpanExporter()
+    observability.OTLPSpanExporter = lambda **_: spans
+    observability.OTLPMetricExporter = lambda **_: ConsoleMetricExporter(out=io.StringIO())
+
+    app = fastapi.FastAPI()
+    for path in ("/query", "/healthz", "/health/live", "/documents-health"):
+        app.add_api_route(path, lambda: {"ok": True})
+    runtime = observability.configure_telemetry(app)
+    client = TestClient(app)
+
+    def server_spans(path, host="api.example"):
+        spans.clear()
+        client.get(path, headers={"host": host})
+        runtime.tracer_provider.force_flush()
+        return [s.name for s in spans.get_finished_spans() if s.kind.name == "SERVER"]
+
+    assert server_spans("/query") == ["GET /query"]
+    assert server_spans("/query", host="docs.example.com") == ["GET /query"]
+    assert server_spans("/query", host="metrics") == ["GET /query"]
+    assert server_spans("/documents-health") == ["GET /documents-health"]
+    assert server_spans("/healthz") == []
+    assert server_spans("/health/live") == []
+    runtime.shutdown()
+    print("OK")
+    """
+)
+
 
 def _run(script: str) -> subprocess.CompletedProcess:
     env = dict(os.environ)
@@ -109,5 +152,11 @@ def test_configure_telemetry_registers_shutdown_on_current_fastapi():
 
 def test_configure_telemetry_instruments_every_app():
     result = _run(SECOND_APP_SCRIPT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip().endswith("OK")
+
+
+def test_default_excluded_urls_only_match_the_path():
+    result = _run(EXCLUDED_URLS_SCRIPT)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip().endswith("OK")
