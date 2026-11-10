@@ -226,10 +226,15 @@ def configure_telemetry(app: FastAPI) -> TelemetryRuntime | None:
 # ("health,...,docs,...") also matched the *host*: a service reached as
 # docs.example.com, or any client sending a forged ``Host: docs``, produced no
 # server spans at all (and no trace-derived RED metrics), and it matched paths
-# such as /documents-health. Anchoring to the first path segment keeps
-# /health, /health/live, /docs/oauth2-redirect... excluded and nothing else.
+# such as /documents-health. The pattern is anchored at both ends and lists
+# whole paths. Host and path arrive as one string, so an open-ended
+# ``/health/.*`` still let a forged ``Host: x/health`` hide any route
+# (``http://x/health`` + ``/query`` reads as the path /health/query; uvicorn
+# accepts that header). The only sub-paths kept out are the known ones:
+# /health/live, /health/ready and /docs/oauth2-redirect.
 DEFAULT_EXCLUDED_URLS = (
-    r"^[^:/]+://[^/]*/(?:health|healthz|ready|readyz|metrics|docs|redoc|openapi\.json)(?:/.*)?$"
+    r"^[^:/]+://[^/]*/(?:health(?:/(?:live|ready))?|healthz|ready|readyz|metrics"
+    r"|docs(?:/oauth2-redirect)?|redoc|openapi\.json)$"
 )
 
 

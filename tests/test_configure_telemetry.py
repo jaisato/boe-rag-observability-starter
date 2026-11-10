@@ -104,7 +104,7 @@ EXCLUDED_URLS_SCRIPT = textwrap.dedent(
     observability.OTLPMetricExporter = lambda **_: ConsoleMetricExporter(out=io.StringIO())
 
     app = fastapi.FastAPI()
-    for path in ("/query", "/healthz", "/health/live", "/documents-health"):
+    for path in ("/query", "/healthz", "/health/live", "/health/ready", "/documents-health"):
         app.add_api_route(path, lambda: {"ok": True})
     runtime = observability.configure_telemetry(app)
     client = TestClient(app)
@@ -118,9 +118,14 @@ EXCLUDED_URLS_SCRIPT = textwrap.dedent(
     assert server_spans("/query") == ["GET /query"]
     assert server_spans("/query", host="docs.example.com") == ["GET /query"]
     assert server_spans("/query", host="metrics") == ["GET /query"]
+    # Host and path reach the pattern as one string: with an open-ended
+    # /health/.* a forged "Host: x/health" made /query read as /health/query.
+    assert server_spans("/query", host="x/health") == ["GET /query"]
+    assert server_spans("/query", host="x/docs") == ["GET /query"]
     assert server_spans("/documents-health") == ["GET /documents-health"]
     assert server_spans("/healthz") == []
     assert server_spans("/health/live") == []
+    assert server_spans("/health/ready") == []
     runtime.shutdown()
     print("OK")
     """
@@ -160,3 +165,12 @@ def test_default_excluded_urls_only_match_the_path():
     result = _run(EXCLUDED_URLS_SCRIPT)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip().endswith("OK")
+
+
+def test_compose_sets_the_same_excluded_urls_as_the_default():
+    from boe_rag.observability import DEFAULT_EXCLUDED_URLS
+
+    compose = (SRC_DIR.parent / "docker-compose.observability.yml").read_text(encoding="utf-8")
+    # `$$` is Compose's escape for a literal `$`.
+    escaped = DEFAULT_EXCLUDED_URLS.replace("$", "$$")
+    assert f"OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: '{escaped}'" in compose
