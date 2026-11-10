@@ -88,6 +88,12 @@ def test_api_integration_example_executes_without_undefined_service(monkeypatch)
         ("down", "negative"),
         ("Negative\n", "negative"),
         ("0", "negative"),
+        # A boolean or integer thumbs up/down: `value or ""` turned False and 0
+        # into "unknown" while True and 1 stayed positive.
+        (True, "positive"),
+        (1, "positive"),
+        (False, "negative"),
+        (0, "negative"),
         ("neutral", "unknown"),
         ("", "unknown"),
         (None, "unknown"),

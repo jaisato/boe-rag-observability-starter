@@ -267,17 +267,19 @@ _POSITIVE_FEEDBACK = frozenset({"positive", "up", "1", "true"})
 _NEGATIVE_FEEDBACK = frozenset({"negative", "down", "0", "false"})
 
 
-def record_feedback(value: str | None) -> None:
+def record_feedback(value: str | bool | int | None) -> None:
     """Record controlled feedback values and force negative feedback traces in.
 
     Anything that is not a known positive or negative value is ``unknown``.
     Before, every other value counted as negative (and forced its trace into
     Tempo): a padded or capitalised ``"Positive "``, an empty string or a
     ``"neutral"`` from the UI inflated the negative-feedback rate, and ``None``
-    raised AttributeError in the request handler.
+    raised AttributeError in the request handler. A thumbs-down sent as
+    ``False`` or ``0`` is negative, like ``"false"`` and ``"0"``: only ``None``
+    stands for "no value".
     """
 
-    token = str(value or "").strip().lower()
+    token = "" if value is None else str(value).strip().lower()
     if token in _POSITIVE_FEEDBACK:
         normalized = "positive"
     elif token in _NEGATIVE_FEEDBACK:
