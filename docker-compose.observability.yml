@@ -11,7 +11,11 @@ services:
       OTEL_EXPORTER_OTLP_INSECURE: "true"
       OTEL_TRACES_SAMPLER: always_on
       OTEL_METRIC_EXPORT_INTERVAL: "15000"
-      OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: health,healthz,ready,readyz,metrics,docs,redoc,openapi.json
+      # Whole paths, anchored at both ends (see DEFAULT_EXCLUDED_URLS in
+      # src/boe_rag/observability.py): the bare words also matched the Host header,
+      # and an open-ended /health/.* let a forged "Host: x/health" hide any route.
+      # `$$` is Compose's escape for a literal `$`.
+      OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: '^[^:/]+://[^/]*/(?:health(?:/(?:live|ready))?|healthz|ready|readyz|metrics|docs(?:/oauth2-redirect)?|redoc|openapi\.json)$$'
       DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-dev}
     depends_on:
       otel-collector:

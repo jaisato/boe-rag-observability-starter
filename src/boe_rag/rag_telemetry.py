@@ -263,10 +263,29 @@ def record_llm_usage(
         )
 
 
-def record_feedback(value: str) -> None:
-    """Record controlled feedback values and force negative feedback traces in."""
+_POSITIVE_FEEDBACK = frozenset({"positive", "up", "1", "true"})
+_NEGATIVE_FEEDBACK = frozenset({"negative", "down", "0", "false"})
 
-    normalized = "positive" if value.lower() in {"positive", "up", "1", "true"} else "negative"
+
+def record_feedback(value: str | bool | int | None) -> None:
+    """Record controlled feedback values and force negative feedback traces in.
+
+    Anything that is not a known positive or negative value is ``unknown``.
+    Before, every other value counted as negative (and forced its trace into
+    Tempo): a padded or capitalised ``"Positive "``, an empty string or a
+    ``"neutral"`` from the UI inflated the negative-feedback rate, and ``None``
+    raised AttributeError in the request handler. A thumbs-down sent as
+    ``False`` or ``0`` is negative, like ``"false"`` and ``"0"``: only ``None``
+    stands for "no value".
+    """
+
+    token = "" if value is None else str(value).strip().lower()
+    if token in _POSITIVE_FEEDBACK:
+        normalized = "positive"
+    elif token in _NEGATIVE_FEEDBACK:
+        normalized = "negative"
+    else:
+        normalized = "unknown"
     _FEEDBACK.add(1, {"rag.corpus": "boe", "rag.feedback": normalized})
     current_span = trace.get_current_span()
     if current_span.is_recording():

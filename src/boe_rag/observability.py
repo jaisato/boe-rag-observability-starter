@@ -220,6 +220,24 @@ def configure_telemetry(app: FastAPI) -> TelemetryRuntime | None:
     return runtime
 
 
+# Routes that get no server span by default (comma-separated regexes, as in
+# OTEL_PYTHON_FASTAPI_EXCLUDED_URLS). The instrumentation runs ``re.search``
+# against ``scheme://<Host header><path>``, so the old unanchored list
+# ("health,...,docs,...") also matched the *host*: a service reached as
+# docs.example.com, or any client sending a forged ``Host: docs``, produced no
+# server spans at all (and no trace-derived RED metrics), and it matched paths
+# such as /documents-health. The pattern is anchored at both ends and lists
+# whole paths. Host and path arrive as one string, so an open-ended
+# ``/health/.*`` still let a forged ``Host: x/health`` hide any route
+# (``http://x/health`` + ``/query`` reads as the path /health/query; uvicorn
+# accepts that header). The only sub-paths kept out are the known ones:
+# /health/live, /health/ready and /docs/oauth2-redirect.
+DEFAULT_EXCLUDED_URLS = (
+    r"^[^:/]+://[^/]*/(?:health(?:/(?:live|ready))?|healthz|ready|readyz|metrics"
+    r"|docs(?:/oauth2-redirect)?|redoc|openapi\.json)$"
+)
+
+
 def _instrument_fastapi(
     app: FastAPI,
     tracer_provider: TracerProvider,
@@ -227,10 +245,7 @@ def _instrument_fastapi(
 ) -> None:
     if getattr(app, "_is_instrumented_by_opentelemetry", False):
         return
-    excluded_urls = os.getenv(
-        "OTEL_PYTHON_FASTAPI_EXCLUDED_URLS",
-        "health,healthz,ready,readyz,metrics,docs,redoc,openapi.json",
-    )
+    excluded_urls = os.getenv("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", DEFAULT_EXCLUDED_URLS)
     FastAPIInstrumentor.instrument_app(
         app,
         tracer_provider=tracer_provider,
