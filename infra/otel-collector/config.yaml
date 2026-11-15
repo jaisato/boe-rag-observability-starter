@@ -236,13 +236,14 @@ connectors:
     metrics_flush_interval: 15s
 
 exporters:
+  # Batching happens once, in batch/traces (the last processor of the
+  # traces/storage pipeline). `sending_queue.batch` here batched the same spans
+  # a second time; the queue itself stays enabled with its defaults.
   otlp_grpc/tempo:
     endpoint: tempo:4317
     tls:
       insecure: true
     compression: gzip
-    sending_queue:
-      batch: {}
 
   prometheus:
     endpoint: 0.0.0.0:8889
