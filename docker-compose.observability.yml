@@ -25,7 +25,7 @@ services:
   # (with --web.enable-lifecycle, i.e. unauthenticated /-/quit and /-/reload)
   # have no authentication and must not be reachable from the network.
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.154.0
+    image: otel/opentelemetry-collector-contrib:0.165.0
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     environment:
       DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-dev}

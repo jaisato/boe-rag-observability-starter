@@ -134,7 +134,7 @@ Valida el Collector con la misma imagen que se ejecutará:
 docker run --rm \
   -e DEPLOYMENT_ENV=dev \
   -v "$PWD/infra/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro" \
-  otel/opentelemetry-collector-contrib:0.154.0 \
+  otel/opentelemetry-collector-contrib:0.165.0 \
   validate --config=/etc/otelcol-contrib/config.yaml
 ```
 
