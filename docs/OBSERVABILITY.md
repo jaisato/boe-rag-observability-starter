@@ -152,6 +152,16 @@ docker run --rm --entrypoint=promtool \
   check rules /etc/prometheus/alerts.yml
 ```
 
+Valida Tempo con la misma imagen (termina con error si el fichero tiene claves que
+esa versión no reconoce, como los bloques `ingester` y `compactor` de Tempo 2.x):
+
+```bash
+docker run --rm \
+  -v "$PWD/infra/tempo/tempo.yaml:/etc/tempo/tempo.yaml:ro" \
+  grafana/tempo:3.0.0 \
+  -config.file=/etc/tempo/tempo.yaml -config.verify=true -target=all
+```
+
 ## 6. Arranque y parada
 
 ```bash
