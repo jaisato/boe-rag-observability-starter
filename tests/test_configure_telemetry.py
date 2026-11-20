@@ -132,6 +132,49 @@ EXCLUDED_URLS_SCRIPT = textwrap.dedent(
 )
 
 
+# As in the instrumentation, the generic OTEL_PYTHON_EXCLUDED_URLS applies when
+# the FastAPI-specific variable is not set; it used to be ignored.
+GENERIC_EXCLUDED_URLS_SCRIPT = textwrap.dedent(
+    """
+    import io
+    import os
+
+    import fastapi
+    from fastapi.testclient import TestClient
+    from opentelemetry.sdk.metrics.export import ConsoleMetricExporter
+    from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+
+    from boe_rag import observability
+
+    os.environ.pop("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", None)
+    os.environ["OTEL_PYTHON_EXCLUDED_URLS"] = "^[^:/]+://[^/]*/internal$"
+    spans = InMemorySpanExporter()
+    observability.OTLPSpanExporter = lambda **_: spans
+    observability.OTLPMetricExporter = lambda **_: ConsoleMetricExporter(out=io.StringIO())
+
+    app = fastapi.FastAPI()
+    for path in ("/query", "/internal"):
+        app.add_api_route(path, lambda: {"ok": True})
+    runtime = observability.configure_telemetry(app)
+    client = TestClient(app)
+
+    def server_spans(path):
+        spans.clear()
+        client.get(path)
+        runtime.tracer_provider.force_flush()
+        return [s.name for s in spans.get_finished_spans() if s.kind.name == "SERVER"]
+
+    assert server_spans("/internal") == []
+    assert server_spans("/query") == ["GET /query"]
+    # The FastAPI-specific variable still wins over the generic one.
+    os.environ["OTEL_PYTHON_FASTAPI_EXCLUDED_URLS"] = ""
+    assert observability._excluded_urls() == ""
+    runtime.shutdown()
+    print("OK")
+    """
+)
+
+
 def _run(script: str) -> subprocess.CompletedProcess:
     env = dict(os.environ)
     env.update(
@@ -163,6 +206,12 @@ def test_configure_telemetry_instruments_every_app():
 
 def test_default_excluded_urls_only_match_the_path():
     result = _run(EXCLUDED_URLS_SCRIPT)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.stdout.strip().endswith("OK")
+
+
+def test_generic_excluded_urls_variable_is_honoured():
+    result = _run(GENERIC_EXCLUDED_URLS_SCRIPT)
     assert result.returncode == 0, result.stdout + result.stderr
     assert result.stdout.strip().endswith("OK")
 

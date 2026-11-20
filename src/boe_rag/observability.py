@@ -245,13 +245,29 @@ def _instrument_fastapi(
 ) -> None:
     if getattr(app, "_is_instrumented_by_opentelemetry", False):
         return
-    excluded_urls = os.getenv("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", DEFAULT_EXCLUDED_URLS)
     FastAPIInstrumentor.instrument_app(
         app,
         tracer_provider=tracer_provider,
         meter_provider=meter_provider,
-        excluded_urls=excluded_urls,
+        excluded_urls=_excluded_urls(),
     )
+
+
+def _excluded_urls() -> str:
+    """Excluded URLs as the instrumentation itself would resolve them.
+
+    The FastAPI-specific ``OTEL_PYTHON_FASTAPI_EXCLUDED_URLS`` wins, then the
+    generic ``OTEL_PYTHON_EXCLUDED_URLS`` that every Python instrumentation
+    honours, then ``DEFAULT_EXCLUDED_URLS``. The value is passed explicitly, so
+    before only the specific variable was read and the generic one was silently
+    ignored for server spans.
+    """
+
+    for name in ("OTEL_PYTHON_FASTAPI_EXCLUDED_URLS", "OTEL_PYTHON_EXCLUDED_URLS"):
+        value = os.getenv(name)
+        if value is not None:
+            return value
+    return DEFAULT_EXCLUDED_URLS
 
 
 def _instrument_http_clients(tracer_provider: TracerProvider) -> None:

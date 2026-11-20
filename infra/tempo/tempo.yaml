@@ -13,10 +13,19 @@ distributor:
         http:
           endpoint: 0.0.0.0:4318
 
-ingester:
-  max_block_duration: 5m
+# Tempo 3.x no longer has the 2.x `ingester` and `compactor` blocks: with them
+# Tempo 3.0 refused to start ("field ingester not found in type app.Config")
+# and no trace reached storage. Recent traces live in the live store (its
+# 30 s max_block_duration default is already shorter than the old 5m), and
+# compaction and retention run in the backend scheduler and worker. The 7-day
+# retention is set in both so it holds whichever of them applies it.
+backend_scheduler:
+  provider:
+    compaction:
+      compaction:
+        block_retention: 168h
 
-compactor:
+backend_worker:
   compaction:
     block_retention: 168h
 
