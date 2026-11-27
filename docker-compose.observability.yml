@@ -25,7 +25,7 @@ services:
   # (with --web.enable-lifecycle, i.e. unauthenticated /-/quit and /-/reload)
   # have no authentication and must not be reachable from the network.
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.165.0
+    image: otel/opentelemetry-collector-contrib:0.166.0
     command: ["--config=/etc/otelcol-contrib/config.yaml"]
     environment:
       DEPLOYMENT_ENV: ${DEPLOYMENT_ENV:-dev}
@@ -61,7 +61,7 @@ services:
     restart: unless-stopped
 
   prometheus:
-    image: prom/prometheus:v3.12.0
+    image: prom/prometheus:v3.16.0
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -79,7 +79,7 @@ services:
       - otel-collector
 
   grafana:
-    image: grafana/grafana:13.0.13
+    image: grafana/grafana:13.0.14
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?set GRAFANA_ADMIN_PASSWORD (see .env.observability.example)}

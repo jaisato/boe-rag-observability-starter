@@ -134,7 +134,7 @@ Valida el Collector con la misma imagen que se ejecutará:
 docker run --rm \
   -e DEPLOYMENT_ENV=dev \
   -v "$PWD/infra/otel-collector/config.yaml:/etc/otelcol-contrib/config.yaml:ro" \
-  otel/opentelemetry-collector-contrib:0.165.0 \
+  otel/opentelemetry-collector-contrib:0.166.0 \
   validate --config=/etc/otelcol-contrib/config.yaml
 ```
 
@@ -143,12 +143,12 @@ Valida Prometheus y sus reglas:
 ```bash
 docker run --rm --entrypoint=promtool \
   -v "$PWD/infra/prometheus:/etc/prometheus:ro" \
-  prom/prometheus:v3.12.0 \
+  prom/prometheus:v3.16.0 \
   check config /etc/prometheus/prometheus.yml
 
 docker run --rm --entrypoint=promtool \
   -v "$PWD/infra/prometheus:/etc/prometheus:ro" \
-  prom/prometheus:v3.12.0 \
+  prom/prometheus:v3.16.0 \
   check rules /etc/prometheus/alerts.yml
 ```
 
