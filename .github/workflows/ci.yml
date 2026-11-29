@@ -20,7 +20,7 @@ jobs:
       # Las mismas dependencias que antes (todos los requirements*.txt del repo).
       # ruff va fijado porque el lint pasa a ser bloqueante: una versión nueva con
       # reglas nuevas no debe romper el CI por sorpresa.
-      install-command: pip install -r requirements-observability.txt -r requirements-test.txt ruff==0.16.10
+      install-command: pip install -r requirements-observability.txt -r requirements-test.txt ruff==0.17.6
       ruff-paths: .
       # El CI anterior no comprobaba el formato y el repo no lo pasa; se deja apagado.
       ruff-format: false
