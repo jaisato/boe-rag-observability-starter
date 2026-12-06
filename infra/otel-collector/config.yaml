@@ -109,12 +109,15 @@ processors:
           - delete_key(attributes, "exception.stacktrace")
 
   # The application also excludes these URLs. This collector-side filter is
-  # a safety net for uninstrumented clients and future services.
+  # a safety net for uninstrumented clients and future services. It lists the
+  # same whole paths as DEFAULT_EXCLUDED_URLS in src/boe_rag/observability.py,
+  # including the API's real probes /health/live and /health/ready (before,
+  # only a bare /health matched and the probes reached Tempo and span metrics).
   filter/noise:
     error_mode: ignore
     trace_conditions:
-      - span.attributes["http.route"] != nil and IsMatch(span.attributes["http.route"], "^/(health|healthz|ready|readyz|metrics|docs|redoc|openapi\\.json)$")
-      - span.attributes["url.path"] != nil and IsMatch(span.attributes["url.path"], "^/(health|healthz|ready|readyz|metrics|docs|redoc|openapi\\.json)$")
+      - span.attributes["http.route"] != nil and IsMatch(span.attributes["http.route"], "^/(health(/(live|ready))?|healthz|ready|readyz|metrics|docs(/oauth2-redirect)?|redoc|openapi\\.json)$")
+      - span.attributes["url.path"] != nil and IsMatch(span.attributes["url.path"], "^/(health(/(live|ready))?|healthz|ready|readyz|metrics|docs(/oauth2-redirect)?|redoc|openapi\\.json)$")
 
   # Tail sampling stores the full trace briefly, then keeps all actionable
   # cases plus 10% of normal traffic. The policies are OR-ed.
