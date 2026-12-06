@@ -70,3 +70,7 @@ El dashboard se provisiona en **Dashboards → BOE RAG → BOE RAG · Overview**
 Para trazas usa **Explore → Tempo**; para el grafo, **Explore → Tempo → Service Graph**.
 
 La guía completa está en `docs/OBSERVABILITY.md`.
+
+## Licencia
+
+[MIT](LICENSE).
